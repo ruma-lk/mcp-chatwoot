@@ -1,0 +1,49 @@
+services:
+  chatwoot-mcp:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3015:3000"
+    environment:
+      MCP_MODE: "http"
+      PORT: "3000"
+      CHATWOOT_BASE_URL: "http://chatwoot-mcp-upstream:8080"
+      CHATWOOT_ACCOUNT_ID: "1"
+      CHATWOOT_API_TOKEN: "${CHATWOOT_API_TOKEN:?Set CHATWOOT_API_TOKEN in Portainer}"
+      AUTH_TOKEN: "${AUTH_TOKEN:?Set AUTH_TOKEN in Portainer}"
+      MCP_SAFE_MODE: "true"
+      MCP_READ_ONLY: "false"
+    depends_on:
+      - chatwoot-mcp-upstream
+    networks:
+      - fli-network
+
+  chatwoot-mcp-upstream:
+    image: nginx:alpine
+    restart: unless-stopped
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        cat > /etc/nginx/conf.d/default.conf <<'EOF'
+        server {
+          listen 8080;
+          underscores_in_headers on;
+          resolver 127.0.0.11 valid=30s ipv6=off;
+
+          location / {
+            set $$chatwoot_backend http://chatwoot:3000;
+            proxy_pass $$chatwoot_backend;
+            proxy_set_header Host fli-chat.adsstore.agency;
+            proxy_set_header X-Forwarded-Proto https;
+          }
+        }
+        EOF
+        exec nginx -g 'daemon off;'
+    networks:
+      - fli-network
+
+networks:
+  fli-network:
+    external: true
+    name: fli-launchpad-network

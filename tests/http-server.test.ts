@@ -77,3 +77,34 @@ describe('HTTP responses are never cacheable', () => {
     await res.body?.cancel();
   });
 });
+
+describe('MCP session recovery', () => {
+  it.each(['POST', 'GET', 'DELETE'])('returns 404 for an expired session on %s', async (method) => {
+    const headers = {
+      Authorization: 'Bearer test-auth',
+      Accept: 'application/json, text/event-stream',
+      'Content-Type': 'application/json',
+      'Mcp-Session-Id': 'expired-session',
+    };
+    const body = method === 'POST'
+      ? JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' })
+      : undefined;
+
+    const res = await fetch(`${base}/mcp`, { method, headers, body });
+    expect(res.status).toBe(404);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('returns 400 for a tool request without a session ID', async () => {
+    const res = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer test-auth',
+        Accept: 'application/json, text/event-stream',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+    expect(res.status).toBe(400);
+  });
+});

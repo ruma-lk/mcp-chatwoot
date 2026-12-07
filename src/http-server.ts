@@ -3,6 +3,7 @@ import express from 'express';
 import crypto from 'crypto';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { getServerConfig } from './utils/config.js';
 import { logger } from './utils/logger.js';
 import { SERVER_VERSION } from './utils/version.js';
@@ -133,8 +134,17 @@ export async function startHttpServers(options: StartOptions = {}): Promise<Http
 
   // MCP endpoint
   app.post('/mcp', authMiddleware, async (req, res) => {
-    const sessionId = (req.headers['mcp-session-id'] as string) || crypto.randomUUID();
+    const requestedSessionId = req.get('Mcp-Session-Id');
+    if (requestedSessionId && !sessions.has(requestedSessionId)) {
+      res.status(404).json({ error: 'MCP session expired. Initialize a new session.' });
+      return;
+    }
+    if (!requestedSessionId && !isInitializeRequest(req.body)) {
+      res.status(400).json({ error: 'Mcp-Session-Id is required after initialization.' });
+      return;
+    }
 
+    const sessionId = requestedSessionId || crypto.randomUUID();
     let session = sessions.get(sessionId);
     if (!session) {
       const transport = new StreamableHTTPServerTransport({
@@ -165,7 +175,7 @@ export async function startHttpServers(options: StartOptions = {}): Promise<Http
     const sessionId = req.headers['mcp-session-id'] as string;
     const session = sessionId ? sessions.get(sessionId) : undefined;
     if (!session) {
-      res.status(400).json({ error: 'No active session. Send POST /mcp first.' });
+      res.status(sessionId ? 404 : 400).json({ error: 'No active session. Send POST /mcp first.' });
       return;
     }
     session.lastActivity = Date.now();
@@ -183,6 +193,10 @@ export async function startHttpServers(options: StartOptions = {}): Promise<Http
   app.delete('/mcp', authMiddleware, async (req, res) => {
     const sessionId = req.headers['mcp-session-id'] as string;
     const session = sessionId ? sessions.get(sessionId) : undefined;
+    if (sessionId && !session) {
+      res.status(404).json({ error: 'MCP session expired. Initialize a new session.' });
+      return;
+    }
     if (session) {
       await session.server.close();
       sessions.delete(sessionId);
